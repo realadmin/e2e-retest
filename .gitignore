@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.csv
+node.txt
+nodes.local.json
+*.apk
+*.keystore
+android/lib/
+android/build/
