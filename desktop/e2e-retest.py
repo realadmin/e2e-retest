@@ -362,7 +362,7 @@ def main():
     ap.add_argument("--probe-timeout-ms", type=int, default=8000,
                     help="单次延迟探针超时毫秒，默认 8000")
     ap.add_argument("--dl-top", type=int, default=0,
-                    help="只给探针排名前 N 个候选做下载测速（基准本体必测），0=全部下载")
+                    help="只给探针排名前 N 个候选做下载测速，0=全部下载")
     ap.add_argument("--skip-colo", action="store_true",
                     help="跳过全量 colo 探针，只给下载入围者测 colo")
     ap.add_argument("--screen-keep", type=int, default=0,
@@ -453,8 +453,8 @@ def main():
     if not candidates:
         print("没有候选（检查 --candidates / --variant-prefix）")
         return 2
-    print("__E2E_TOTAL__=%d" % (len(candidates) + 1), flush=True)
-    print("候选 %d 个 + 基准本体 1 个" % len(candidates))
+    print("__E2E_TOTAL__=%d" % len(candidates), flush=True)
+    print("候选 %d 个（基准本体只做闸门，不参与测速）" % len(candidates))
 
     base_server, base_port = tpl_server, tpl_port
     if args.base_server:
@@ -463,9 +463,10 @@ def main():
             base_port = int(bp)
         else:
             base_server = args.base_server
-    entries = [("cand-000-base", base_server, base_port, "基准本体")]
+    entries = []
     for i, (label, srv, port) in enumerate(candidates, 1):
         entries.append(("cand-%03d" % i, srv, port, label))
+    config_entries = [("cand-000-base", base_server, base_port, "基准本体")] + entries
 
     # 生成测试配置（克隆块文本，只换 name/server/port）
     # 全局参数对齐 FlClash 生效配置（tcp-concurrent + DoH），
@@ -485,12 +486,12 @@ def main():
            " 'https://doh.pub/dns-query']",
            "  default-nameserver: [223.5.5.5, 119.29.29.29]",
            "proxies:"]
-    for name, srv, port, _ in entries:
+    for name, srv, port, _ in config_entries:
         cfg.append(clone_block(tpl, name, srv, port))
     cfg += ["proxy-groups:",
             "  - name: TEST", "    type: select",
             "    proxies: [%s]" % ", ".join(
-                ["DIRECT"] + [e[0] for e in entries]),
+                ["DIRECT"] + [e[0] for e in config_entries]),
             "rules:", "  - MATCH,TEST", ""]
     cfg_path = os.path.join(args.workdir, "e2e-config.yaml")
     open(cfg_path, "w", encoding="utf-8").write("\n".join(cfg))
@@ -577,7 +578,7 @@ def main():
             probes = {}
             probe_totals = {}
             probe_entries = entries
-            if args.screen_keep > 0 and len(entries) > args.screen_keep + 1:
+            if args.screen_keep > 0 and len(entries) > args.screen_keep:
                 first = {}
                 from concurrent.futures import ThreadPoolExecutor, as_completed
                 def screen_one(entry):
@@ -596,9 +597,9 @@ def main():
                             done, len(entries), label, d if d else "超时"),
                             flush=True)
                 ranked_first = sorted(
-                    [e for e in entries if e[0] != "cand-000-base"],
+                    entries,
                     key=lambda e: first[e[0]][0] if first[e[0]] else 99999)
-                keep = {"cand-000-base"} | {
+                keep = {
                     e[0] for e in ranked_first[:args.screen_keep]
                     if first[e[0]]}
                 probe_entries = [e for e in entries if e[0] in keep]
@@ -622,14 +623,14 @@ def main():
                     flush=True)
             if args.dl_top > 0:
                 ranked = sorted(
-                    [e for e in entries if e[0] != "cand-000-base"],
+                    entries,
                     key=lambda e: (
                         -(len(probes[e[0]]) / probe_totals[e[0]]),
                         statistics.median(probes[e[0]])
                         if probes[e[0]] else 99999))
-                download_names = {"cand-000-base"} | {
+                download_names = {
                     e[0] for e in ranked[:args.dl_top] if probes[e[0]]}
-                print("下载入围 %d 个（基准本体 + 探针前 %d）" % (
+                print("下载入围 %d 个（探针前 %d）" % (
                     len(download_names), args.dl_top), flush=True)
             else:
                 download_names = {e[0] for e in entries}
