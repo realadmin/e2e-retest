@@ -14,6 +14,7 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     private EditText nodeInput, candInput, remarkInput;
+    private android.widget.Spinner probeConcSpinner;
     private TextView nodeSummary;
     private NodeStore nodeStore;
     private List<NodeStore.Item> nodeItems = new ArrayList<>();
@@ -160,6 +161,17 @@ public class MainActivity extends Activity {
         styleInput(candInput);
         root.addView(label("优选名单"));
         root.addView(candInput);
+        LinearLayout probeRow = new LinearLayout(this);
+        TextView probeLabel = new TextView(this);
+        probeLabel.setText("探针并发（1=最准，越大越快）");
+        probeLabel.setTextColor(MUTED);
+        probeConcSpinner = new android.widget.Spinner(this);
+        probeConcSpinner.setAdapter(new android.widget.ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"1", "3", "5", "10"}));
+        probeRow.addView(probeLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        probeRow.addView(probeConcSpinner);
+        root.addView(probeRow);
 
         LinearLayout buttons = new LinearLayout(this);
         startBtn = new Button(this); startBtn.setText("开始测速"); styleButton(startBtn, true);
@@ -404,7 +416,7 @@ public class MainActivity extends Activity {
                         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                     }
                 });
-                engine.run(node, candText);
+                engine.run(node, candText, Integer.parseInt((String) probeConcSpinner.getSelectedItem()));
             } catch (Exception e) {
                 String stage = currentStage.isEmpty() ? "启动" : currentStage;
                 runOnUiThread(() -> {
