@@ -53,7 +53,7 @@ public class Engine {
     }
     private void status(String s) { listener.onStatus(s); }
 
-    public void run(String nodeLink, String candidatesText) {
+    public void run(String nodeLink, String candidatesText, int probeConcurrency) {
         try {
             Node node = parseNodeLink(nodeLink.trim());
             List<Entry> entries = new ArrayList<>();
@@ -121,20 +121,32 @@ public class Engine {
                     probes.put(e.name, l); totals.put(e.name, 1);
                 }
             }
-            // 完整探针 3 次
-            int done = 0;
+            // 完整探针 3 次（并发可调，默认 1 单行保精度）
+            Map<String,List<Integer>> probeMap = new ConcurrentHashMap<>();
+            AtomicInteger probeDone = new AtomicInteger();
+            ExecutorService probePool = Executors.newFixedThreadPool(Math.max(1, probeConcurrency));
+            List<Future<?>> probeFutures = new ArrayList<>();
             for (Entry e : entries) {
                 if (!keep.contains(e.name)) continue;
-                if (stopped) throw new Exception("已停止");
-                List<Integer> ds = new ArrayList<>();
-                for (int k = 0; k < 3; k++) {
-                    Integer d = delay(e.name, 3000);
-                    if (d != null) ds.add(d);
-                }
-                probes.put(e.name, ds); totals.put(e.name, 3);
-                done++;
-                status("探针 " + done + "/" + keep.size() + "  " + e.server + ":" + e.port +
-                    "  成功" + ds.size() + "/3");
+                probeFutures.add(probePool.submit(() -> {
+                    if (stopped) return;
+                    List<Integer> ds = new ArrayList<>();
+                    for (int k = 0; k < 3; k++) {
+                        Integer d = delay(e.name, 3000);
+                        if (d != null) ds.add(d);
+                    }
+                    probeMap.put(e.name, ds);
+                    int done = probeDone.incrementAndGet();
+                    status("探针 " + done + "/" + keep.size() + "  " + e.server + ":" + e.port +
+                        "  成功" + ds.size() + "/3");
+                }));
+            }
+            probePool.shutdown();
+            for (Future<?> f : probeFutures) f.get();
+            if (stopped) throw new Exception("已停止");
+            for (Entry e : entries) if (keep.contains(e.name)) {
+                probes.put(e.name, probeMap.getOrDefault(e.name, new ArrayList<>()));
+                totals.put(e.name, 3);
             }
             List<Entry> ranked = new ArrayList<>(entries);
             ranked.sort((a, b) -> {
