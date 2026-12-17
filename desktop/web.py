@@ -87,6 +87,7 @@ pre{background:#f5f5f5;padding:10px;border-radius:8px;font-size:13px;white-space
 <select id="nodeList" style="display:none;width:100%;margin:8px 0;padding:10px"></select>
 <label>优选名单（链接或 candidates.txt）</label>
 <input id="cands" value="__DEFAULT_CANDS__">
+<label>探针并发（1=最准，越大越快）</label><select id="probeConc"><option>1</option><option>3</option><option>5</option><option>10</option></select>
 <button class="primary" id="start">开始测速</button>
 <button id="stop">停止</button>
 <button id="copyBtn" style="float:right">一键复制</button>
@@ -152,7 +153,7 @@ async function poll(){const s=await(await fetch("/api/status")).json();
  if(s.running)setTimeout(poll,1000)}
 $("start").onclick=async()=>{rows=[];renderRows();
  await fetch("/api/start",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({node:$("node").value.trim(),node_id:selectedNodeId,cands:$("cands").value.trim()})});poll()};
+ body:JSON.stringify({node:$("node").value.trim(),node_id:selectedNodeId,cands:$("cands").value.trim(),probe_conc:+$("probeConc").value})});poll()};
 $("stop").onclick=()=>fetch("/api/stop",{method:"POST"});
 function picked(){let r=sorted();
  if($("cqual").checked)r=r.filter(x=>x.dl>=$("cdl").value&&(+$("cdelay").value===0||x.delay<=$("cdelay").value));
@@ -194,7 +195,7 @@ loadLibrary();
 renderConds();
 </script></body></html>"""
 
-def run_test(node, cands, node_id=""):
+def run_test(node, cands, node_id="", probe_conc=1):
     global proc
     state.update(rows=[], total=0, running=True, status="启动中…")
     if node.startswith(("http://", "https://")):
@@ -225,6 +226,7 @@ def run_test(node, cands, node_id=""):
                 "--dl-max-mb", "30", "--budget-mb", "300"]
     else:
         cmd += ["--screen-keep", "40", "--probe-count", "3",
+                "--probe-concurrency", str(max(1, int(probe_conc or 1))),
                 "--probe-timeout-ms", "3000", "--dl-top", "8"]
     try:
         env = os.environ.copy()
@@ -296,7 +298,7 @@ class H(BaseHTTPRequestHandler):
             if not state["running"]:
                 threading.Thread(target=run_test, args=(
                     data.get("node", ""), data.get("cands", ""),
-                    data.get("node_id", "")), daemon=True).start()
+                    data.get("node_id", ""), data.get("probe_conc", 1)), daemon=True).start()
             self.send_json({"ok": True})
         elif self.path == "/api/nodes/save":
             data = json.loads(self.rfile.read(
