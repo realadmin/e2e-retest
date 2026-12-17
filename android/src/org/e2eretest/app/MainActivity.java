@@ -139,7 +139,10 @@ public class MainActivity extends Activity {
         Button saveNodeBtn = new Button(this); saveNodeBtn.setText("保存节点"); styleButton(saveNodeBtn, false);
         Button libraryBtn = new Button(this); libraryBtn.setText("节点库"); styleButton(libraryBtn, false);
         Button eyeBtn = new Button(this); eyeBtn.setText("显示"); styleButton(eyeBtn, false);
-        nodeButtons.addView(saveNodeBtn); nodeButtons.addView(libraryBtn); nodeButtons.addView(eyeBtn);
+        Button scanBtn = new Button(this); scanBtn.setText("扫码导入"); styleButton(scanBtn, false);
+        nodeButtons.addView(saveNodeBtn); nodeButtons.addView(libraryBtn); nodeButtons.addView(eyeBtn); nodeButtons.addView(scanBtn);
+        scanBtn.setOnClickListener(v -> startActivityForResult(
+            new android.content.Intent(this, ScanActivity.class), 42));
         root.addView(nodeButtons);
         saveNodeBtn.setOnClickListener(v -> saveNode());
         libraryBtn.setOnClickListener(v -> showNodeLibrary());
@@ -193,6 +196,17 @@ public class MainActivity extends Activity {
         copyBtn.setOnClickListener(v -> showCopyDialog());
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
+    }
+    @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 42 && res == RESULT_OK && data != null) {
+            String link = data.getStringExtra("node_link");
+            if (link != null && (link.startsWith("vless://") || link.startsWith("trojan://"))) {
+                nodeInput.setText(link);
+                saveNode();
+                toast("扫码导入成功，已存本地节点库");
+            }
         }
     }
     private TextView label(String s) {
@@ -297,21 +311,53 @@ public class MainActivity extends Activity {
     }
     private void showNodeLibrary() {
         if (nodeItems.isEmpty()) { toast("节点库是空的，先保存一个"); return; }
-        String[] names = new String[nodeItems.size()];
-        for (int i = 0; i < nodeItems.size(); i++) names[i] = nodeSummaryText(nodeItems.get(i));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("本地节点库")
-            .setItems(names, (d, which) -> selectNode(nodeItems.get(which)))
-            .setNeutralButton("删除当前", (d, w) -> {
-                nodeItems.removeIf(item -> item.id.equals(selectedNodeId));
-                try { nodeStore.save(nodeItems); } catch (Exception ignored) {}
-                selectedNodeId = "";
-                nodeInput.setText(""); remarkInput.setText("");
-                nodeSummary.setText("未选择节点");
-                toast("已删除");
-            })
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(24, 12, 24, 12);
+        scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this,
+            android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("本地节点库（点行选择，点删除移除）")
+            .setView(scroll)
             .setNegativeButton("取消", null)
-            .show();
+            .create();
+        for (NodeStore.Item item : new java.util.ArrayList<>(nodeItems)) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(nodeSummaryText(item) +
+                (item.id.equals(selectedNodeId) ? "  ✓当前" : ""));
+            name.setTextSize(15);
+            name.setPadding(8, 18, 8, 18);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            Button del = new Button(this);
+            del.setText("删除");
+            row.addView(del);
+            row.setOnClickListener(v -> { selectNode(item); dialog.dismiss(); });
+            del.setOnClickListener(v -> {
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("删除节点")
+                    .setMessage("确定删除「" + item.remark + "」吗？")
+                    .setPositiveButton("删除", (d, w) -> {
+                        nodeItems.removeIf(x -> x.id.equals(item.id));
+                        try { nodeStore.save(nodeItems); } catch (Exception ignored) {}
+                        if (item.id.equals(selectedNodeId)) {
+                            selectedNodeId = "";
+                            nodeInput.setText(""); remarkInput.setText("");
+                            nodeSummary.setText("未选择节点");
+                        }
+                        toast("已删除");
+                        dialog.dismiss();
+                        if (!nodeItems.isEmpty()) showNodeLibrary();
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            });
+            list.addView(row);
+        }
+        dialog.show();
     }
     private void startTest() {
         String node = nodeInput.getText().toString().trim();
@@ -415,7 +461,7 @@ public class MainActivity extends Activity {
         form.setBackgroundColor(BG);
         form.setPadding(36, 24, 36, 8);
         EditText startIn = dialogInput("1", "起始行");
-        EditText endIn = dialogInput(String.valueOf(Math.min(10, rows.size())), "结束行");
+        EditText endIn = dialogInput(String.valueOf(Math.min(8, rows.size())), "结束行");
         CheckBox qualified = new CheckBox(this);
         qualified.setText("只复制合格的");
         qualified.setTextColor(TEXT);
@@ -467,7 +513,7 @@ public class MainActivity extends Activity {
     private List<String> buildCopyLines(List<Engine.Row> rows, EditText startIn,
             EditText endIn, boolean qualified, EditText minDlIn, EditText maxDelayIn) {
         int start = parseInt(startIn.getText().toString(), 1);
-        int end = parseInt(endIn.getText().toString(), Math.min(10, rows.size()));
+        int end = parseInt(endIn.getText().toString(), Math.min(8, rows.size()));
         double minDl = parseDouble(minDlIn.getText().toString(), 1);
         double maxDelay = parseDouble(maxDelayIn.getText().toString(), 0);
         start = Math.max(1, start);
