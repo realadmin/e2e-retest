@@ -100,7 +100,7 @@ pre{background:#f5f5f5;padding:10px;border-radius:8px;font-size:13px;white-space
 <div class="modal" id="modal"><div class="box">
 <h3 style="margin-top:0">一键复制</h3>
 <div class="row"><div><label>开始行</label><input type="number" id="cs" value="1" min="1"></div>
-<div><label>结束行</label><input type="number" id="ce" value="10" min="1"></div>
+<div><label>结束行</label><input type="number" id="ce" value="8" min="1"></div>
 <div style="align-self:flex-end"><button id="call">复制全部</button></div></div>
 <label style="font-weight:400"><input type="checkbox" id="cqual" checked style="width:auto"> 仅复制合格</label>
 <div class="row" style="margin-top:8px"><div><label>下载 ≥ MB/s</label><input type="number" id="cdl" value="1" step="0.1"></div>
