@@ -357,6 +357,8 @@ def main():
                     help="基准本体 server[:port]，模板用变体块时必填")
     ap.add_argument("--android", action="store_true",
                     help="安卓/Termux 模式：不绑 WLAN 网卡，内核直接用 --core 路径")
+    ap.add_argument("--probe-concurrency", type=int, default=1,
+                    help="完整探针并发数，1=单行最准，越大越快")
     ap.add_argument("--probe-count", type=int, default=10,
                     help="每个候选延迟探针次数，默认 10")
     ap.add_argument("--probe-timeout-ms", type=int, default=8000,
@@ -609,18 +611,23 @@ def main():
                         probe_totals[e[0]] = 1
                 print("粗筛保留 %d 个做完整探针" % len(probe_entries),
                       flush=True)
-            for name, srv, port, label in probe_entries:
+            def probe_one(entry):
+                name, srv, port, label = entry
                 delays = [node_delay(args.ctrl_port, name,
                                      timeout_ms=args.probe_timeout_ms)
                           for _ in range(probe_count)]
-                delays = [d for d in delays if d]
-                probes[name] = delays
-                probe_totals[name] = probe_count
-                print("probe r%d %s %s delay=%s loss=%s%%" % (
-                    rnd, name, label,
-                    statistics.median(delays) if delays else "-",
-                    round((probe_count - len(delays)) * 100 / probe_count)),
-                    flush=True)
+                return entry, [d for d in delays if d]
+            from concurrent.futures import ThreadPoolExecutor as _TPE, as_completed as _ac
+            with _TPE(max_workers=max(1, args.probe_concurrency)) as _pool:
+                for _fut in _ac([_pool.submit(probe_one, e) for e in probe_entries]):
+                    (name, srv, port, label), delays = _fut.result()
+                    probes[name] = delays
+                    probe_totals[name] = probe_count
+                    print("probe r%d %s %s delay=%s loss=%s%%" % (
+                        rnd, name, label,
+                        statistics.median(delays) if delays else "-",
+                        round((probe_count - len(delays)) * 100 / probe_count)),
+                        flush=True)
             if args.dl_top > 0:
                 ranked = sorted(
                     entries,
