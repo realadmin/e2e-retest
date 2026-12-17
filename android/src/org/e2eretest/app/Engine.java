@@ -57,20 +57,22 @@ public class Engine {
         try {
             Node node = parseNodeLink(nodeLink.trim());
             List<Entry> entries = new ArrayList<>();
-            entries.add(new Entry("cand-000-base", "基准本体", node.server, node.port, true));
             int i = 1;
             for (String[] c : parseCandidates(candidatesText)) {
                 entries.add(new Entry(String.format("cand-%03d", i++), c[0] + ":" + c[1],
                     c[0], Integer.parseInt(c[1]), false));
             }
-            if (entries.size() < 2) throw new Exception("没有候选");
-            status("候选 " + (entries.size() - 1) + " 个 + 基准本体 1 个");
+            if (entries.isEmpty()) throw new Exception("没有候选");
+            status("候选 " + entries.size() + " 个（基准本体只做闸门，不参与测速）");
             File dir = new File(ctx.getFilesDir(), "e2e");
             dir.mkdirs();
             File cfg = new File(dir, "config.yaml");
             MIXED = freePort();
             CTRL = freePort();
-            writeFile(cfg, buildConfig(node, entries));
+            List<Entry> configEntries = new ArrayList<>();
+            configEntries.add(new Entry("cand-000-base", "基准本体", node.server, node.port, true));
+            configEntries.addAll(entries);
+            writeFile(cfg, buildConfig(node, configEntries));
             startCore(dir, cfg);
             waitCore(dir);
             // 闸门1 DIRECT 应为中国接入网，证明本 App 已被 FlClash 排除直出
@@ -105,12 +107,11 @@ public class Engine {
             pool.shutdown();
             for (Future<?> f : futures) f.get();
             if (stopped) throw new Exception("已停止");
-            List<Entry> rankedFirst = new ArrayList<>(entries.subList(1, entries.size()));
+            List<Entry> rankedFirst = new ArrayList<>(entries);
             rankedFirst.sort(Comparator.comparingInt(e -> first.get(e.name)));
             Set<String> keep = new HashSet<>();
-            keep.add("cand-000-base");
             for (Entry e : rankedFirst) {
-                if (keep.size() >= 41) break;
+                if (keep.size() >= 40) break;
                 if (first.get(e.name) < 99999) keep.add(e.name);
             }
             for (Entry e : entries) {
@@ -135,7 +136,7 @@ public class Engine {
                 status("探针 " + done + "/" + keep.size() + "  " + e.server + ":" + e.port +
                     "  成功" + ds.size() + "/3");
             }
-            List<Entry> ranked = new ArrayList<>(entries.subList(1, entries.size()));
+            List<Entry> ranked = new ArrayList<>(entries);
             ranked.sort((a, b) -> {
                 double ra = (double) probes.get(a.name).size() / totals.get(a.name);
                 double rb = (double) probes.get(b.name).size() / totals.get(b.name);
@@ -143,12 +144,11 @@ public class Engine {
                 return Double.compare(median(probes.get(a.name)), median(probes.get(b.name)));
             });
             Set<String> download = new HashSet<>();
-            download.add("cand-000-base");
             for (Entry e : ranked) {
-                if (download.size() >= 9) break;
+                if (download.size() >= 8) break;
                 if (!probes.get(e.name).isEmpty()) download.add(e.name);
             }
-            status("下载入围 " + download.size() + " 个（基准本体 + 前8）");
+            status("下载入围 " + download.size() + " 个（探针前8）");
             Map<String,String> colo = new HashMap<>();
             select("DIRECT");
             for (Entry e : entries) if (download.contains(e.name)) {
@@ -182,10 +182,22 @@ public class Engine {
             listener.onResults(sorted(rows));
             listener.onDone("完成。总下载约 " + Math.round(spent) + " MB。点「复制前10」拿优选名单。");
         } catch (Exception e) {
-            listener.onDone("失败：" + e.getMessage());
+            listener.onDone("失败：" + e.getMessage() + coreLogReason());
         } finally {
             if (core != null) core.destroy();
         }
+    }
+
+    String coreLogReason() {
+        try {
+            File log = new File(new File(ctx.getFilesDir(), "e2e"), "core.log");
+            String text = new String(java.nio.file.Files.readAllBytes(log.toPath()), "UTF-8");
+            if (text.contains("dns resolve failed"))
+                return "（节点域名解析失败：链接可能已过期，请更新节点链接）";
+            if (text.contains("connect error"))
+                return "（节点连接失败，检查节点链接与网络）";
+        } catch (Exception ignored) {}
+        return "";
     }
 
     static List<Row> sorted(List<Row> rows) {
